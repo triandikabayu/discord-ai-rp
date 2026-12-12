@@ -1,0 +1,1 @@
+ALTER TABLE "guild_config"."settings" ADD COLUMN "rp_channel_whitelist" jsonb DEFAULT '[]'::jsonb NOT NULL;
