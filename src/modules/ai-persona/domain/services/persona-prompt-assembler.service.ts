@@ -26,7 +26,7 @@ export const TOKEN_BUDGET = {
   fewShot: 800,
   lore: 1500,
   history: 4000,
-  maxCompletion: 350,
+  maxCompletion: 600,
 } as const;
 
 export const estTokens = (text: string): number => Math.ceil(text.length / 4);

@@ -80,6 +80,7 @@ export class GenerateCharacterReplyHandler {
 
     const history = await this.history.list(input.sessionKey);
     if (!this.guard.canRespond(history, input.authorIsAi)) {
+      console.warn(`[GenerateReply] anti-loop menahan balasan di ${input.sessionKey}`);
       return ok({ responded: false, reason: "anti-loop" });
     }
     const promptHistory = input.authorIsAi ? history : history.slice(0, -1);
@@ -110,7 +111,13 @@ export class GenerateCharacterReplyHandler {
     try {
       const raw = await this.queue.run(() => this.llm.complete(messages, TOKEN_BUDGET.maxCompletion, replyEnvelopeSchema));
       reply = extractReply(raw);
-    } catch {
+    } catch (error) {
+      console.error("[GenerateReply] LLM gagal:", error);
+      return ok({ responded: false, reason: "llm-error" });
+    }
+    reply = reply.trim();
+    if (!reply) {
+      console.error("[GenerateReply] LLM balasan kosong setelah pembersihan.");
       return ok({ responded: false, reason: "llm-error" });
     }
     reply = stripNamePrefix(reply, target.name);
