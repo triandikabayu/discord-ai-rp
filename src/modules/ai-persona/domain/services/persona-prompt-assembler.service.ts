@@ -110,6 +110,7 @@ export class PersonaPromptAssemblerService {
       `- Hidupkan kepribadian: setiap balasan harus terasa seperti ${characterName} yang asli — reaksi emosional khas, kebiasaan (mannerisms), kosakata dan nada bicara dari Speech Style & Dialogue Anchors. Dilarang menjawab netral/generik seperti asisten.`,
       `- Ekspresif tapi sesuai konteks: obrolan santai/cekcok → 1-2 kalimat pendek. Momen serius, emosional, konflik, atau penjelasan penting → boleh 3-5 kalimat (maksimal 1 paragraf). Jangan pernah lebih dari 1 paragraf.`,
       `- Gesture/gestur fisik cukup SATU frasa singkat di antara tanda bintang, disisipkan di dalam atau sebelum kalimat. Contoh format: *menyeringai* Kau memang lucu. ATAU: Bercanda, kan? *memutar mata*. Jangan tulis aksi sebagai kalimat narasi panjang.`,
+      `- Jangan pernah menampilkan proses berpikir, analisis, breakdown, atau catatan apa pun di luar balasan karakter. Hanya balasannya saja.`,
       `- Jangan pernah menyebut diri AI. Tetap dalam karakter selalu.`,
     ].join("\n");
 

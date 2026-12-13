@@ -59,6 +59,16 @@ function extractJson(text: string): string {
   }
 }
 
+function extractEnvelope(text: string, key: string): string {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (typeof parsed[key] === "string" && (parsed[key] as string).trim()) return (parsed[key] as string).trim();
+  } catch {
+    // bukan JSON → kosongkan, fallback ke teks default
+  }
+  return "";
+}
+
 export class SummonAndLearnCharacterHandler {
   constructor(
     private readonly repo: IAiCharacterRepository,
@@ -160,16 +170,19 @@ export class SummonAndLearnCharacterHandler {
 
   private async greet(name: string, profileJson: unknown): Promise<string> {
     try {
-      return await this.llm.complete(
+      const raw = await this.llm.complete(
         [
           {
             role: "system",
-            content: `You are ${name}. Stay in character. ${JSON.stringify(profileJson).slice(0, 4000)}\nSambut scene roleplay ini sesuai gaya bicara karakter (terjemahkan gayanya ke Bahasa Indonesia sehari-hari). Satu kalimat pembuka in-character dengan satu *aksi* singkat. Tanpa menyebut AI.`,
+            content: `You are ${name}. Stay in character. ${JSON.stringify(profileJson).slice(0, 4000)}\nSambut scene roleplay ini sesuai gaya bicara karakter (terjemahkan gayanya ke bahasa yang dipakai di scene). Satu kalimat pembuka in-character dengan satu aksi singkat di dalam *bintang*. Tanpa menyebut AI. Tanpa penjelasan atau proses berpikir.`,
           },
           { role: "user", content: "(Kamu baru saja dipanggil ke dalam scene. Buat kemunculanmu.)" },
         ],
-        120,
+        200,
+        { type: "object", properties: { greeting: { type: "string" } }, required: ["greeting"], additionalProperties: false },
       );
+      const greeting = extractEnvelope(raw, "greeting");
+      return greeting || `*${name} muncul di tengah keramaian scene.* ...Hm? Ada apa-apa di sini, ternyata.`;
     } catch {
       return `*${name} muncul di tengah keramaian scene.* ...Hm? Ada apa-apa di sini, ternyata.`;
     }

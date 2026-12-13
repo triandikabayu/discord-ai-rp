@@ -14,6 +14,23 @@ import type { GenerateReplyInput, GenerateReplyOutput } from "../dtos.ts";
 const RAG_TOP_K = 4;
 const MAX_AI_HISTORY_CHARS = 240;
 
+const replyEnvelopeSchema = {
+  type: "object",
+  properties: { reply: { type: "string" } },
+  required: ["reply"],
+  additionalProperties: false,
+} as const;
+
+function extractReply(text: string): string {
+  try {
+    const parsed = JSON.parse(text) as { reply?: string };
+    if (typeof parsed.reply === "string" && parsed.reply.trim()) return parsed.reply.trim();
+  } catch {
+    // bukan JSON → pakai teks mentah
+  }
+  return text;
+}
+
 function stripNamePrefix(text: string, name: string): string {
   const prefix = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:\\s*`, "i");
   let out = text.trim();
@@ -91,12 +108,11 @@ export class GenerateCharacterReplyHandler {
 
     let reply: string;
     try {
-      reply = await this.queue.run(() => this.llm.complete(messages, TOKEN_BUDGET.maxCompletion));
+      const raw = await this.queue.run(() => this.llm.complete(messages, TOKEN_BUDGET.maxCompletion, replyEnvelopeSchema));
+      reply = extractReply(raw);
     } catch {
       return ok({ responded: false, reason: "llm-error" });
     }
-    reply = reply.trim();
-    if (!reply) return ok({ responded: false, reason: "llm-error" });
     reply = stripNamePrefix(reply, target.name);
 
     const webhookMessageId = await this.webhooks.send(input.channelId, {
