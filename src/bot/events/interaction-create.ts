@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { EmbedBuilder, type ApplicationCommandDataResolvable, type Client, type Interaction, type ModalSubmitInteraction } from "discord.js";
 import type { AppContext } from "../context.ts";
 import { charCommand } from "../../modules/character-persona/presentation/discord/commands/char.command.ts";
@@ -33,8 +34,8 @@ export function registerInteractions(client: Client, ctx: AppContext): void {
       const embed = new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Terjadi kesalahan tak terduga.");
       if (interaction.isRepliable()) {
         await interaction
-          .reply({ embeds: [embed], ephemeral: true })
-          .catch(() => interaction.followUp?.({ embeds: [embed], ephemeral: true }).catch(() => undefined));
+          .reply({ embeds: [embed], flags: MessageFlags.Ephemeral })
+          .catch(() => interaction.followUp?.({ embeds: [embed], flags: MessageFlags.Ephemeral }).catch(() => undefined));
       }
     }
   });

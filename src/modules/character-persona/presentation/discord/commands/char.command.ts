@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { ActionRowBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, type ChatInputCommandInteraction } from "discord.js";
 import { SlashCommandBuilder } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
@@ -21,7 +22,8 @@ export const charCommand = {
 
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const sub = interaction.options.getSubcommand(true);
-    const guildId = interaction.guildId!;
+    // ponytail: DM scope = user id
+    const guildId = interaction.guildId ?? interaction.user.id;
     const ownerId = interaction.user.id;
 
     if (sub === "create") {
@@ -54,7 +56,7 @@ export const charCommand = {
       if (!view) {
         await interaction.reply({
           embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(`Karakter "${name}" tidak ditemukan.`)],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -80,6 +82,6 @@ export const charCommand = {
     }
 
     const views = await ctx.personas.listByOwner(guildId, ownerId);
-    await interaction.reply({ embeds: [personaListEmbed(views)], ephemeral: true });
+    await interaction.reply({ embeds: [personaListEmbed(views)], flags: MessageFlags.Ephemeral });
   },
 };

@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { AttachmentBuilder, ChannelType, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
 import { formatTranscript, type TranscriptLine } from "../../../domain/services/transcript-formatter.ts";
@@ -22,13 +23,14 @@ export const sceneCommand = {
 
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const format = (interaction.options.getString("format") ?? "md") as "md" | "txt";
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const channel = interaction.channel;
-    if (!channel || (channel.type !== ChannelType.GuildText && !channel.isThread())) {
-      await interaction.editReply({ content: "Command ini hanya bisa dipakai di channel server." });
+    if (!channel) {
+      await interaction.editReply({ content: "Channel tidak ditemukan." });
       return;
     }
+    const channelName = "name" in channel ? channel.name : "dm";
 
     const messages = await channel.messages.fetch({ limit: 100 }).then((m) => [...m.values()].reverse());
     const lines: TranscriptLine[] = [];
@@ -43,9 +45,9 @@ export const sceneCommand = {
       });
     }
 
-    const content = formatTranscript(channel.name, lines, format);
+    const content = formatTranscript(channelName || "DM", lines, format);
     const file = new AttachmentBuilder(Buffer.from(content, "utf8"), {
-      name: `transcript-${channel.name}.${format}`,
+      name: `transcript-${channelName || "dm"}.${format}`,
     });
     await interaction.editReply({
       embeds: [new EmbedBuilder().setColor(EMBED_COLORS.scene).setDescription(`Transkrip: ${lines.length} pesan.`)],

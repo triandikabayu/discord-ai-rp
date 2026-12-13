@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import {
   ActionRowBuilder,
   EmbedBuilder,
@@ -58,7 +59,8 @@ export const npcCommand = {
 
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const sub = interaction.options.getSubcommand(true);
-    const guildId = interaction.guildId!;
+    // ponytail: DM scope = user id
+    const guildId = interaction.guildId ?? interaction.user.id;
     const threadId = interaction.channel?.isThread() ? interaction.channelId : undefined;
     const channelId = interaction.channel?.isThread() ? interaction.channel.parentId! : interaction.channelId;
     const sessionKey = threadId ? `${guildId}:${channelId}:${threadId}` : `${guildId}:${channelId}`;
@@ -99,7 +101,7 @@ export const npcCommand = {
       const name = interaction.options.getString("nama", true);
       const character = await ctx.findAiCharacter(guildId, name);
       if (!character) {
-        await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], ephemeral: true });
+        await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], flags: MessageFlags.Ephemeral });
         return;
       }
       const modal = new ModalBuilder()
@@ -119,7 +121,7 @@ export const npcCommand = {
     }
 
     if (sub === "profile") {
-      await interaction.deferReply({ ephemeral: true });
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const profile = await ctx.inspectProfile.execute(guildId, interaction.options.getString("nama", true));
       if (!profile) {
         await interaction.editReply({ embeds: [errorEmbed("Karakter AI tidak ditemukan.")] });
@@ -135,7 +137,7 @@ export const npcCommand = {
       if (name) {
         const character = await ctx.findAiCharacter(guildId, name);
         if (!character) {
-          await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], ephemeral: true });
+          await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], flags: MessageFlags.Ephemeral });
           return;
         }
         targetId = character.id;
@@ -143,7 +145,7 @@ export const npcCommand = {
       await ctx.dismiss.execute(guildId, sessionKey, targetId);
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.scene).setDescription("Karakter AI dikeluarkan dari sesi ini. Data pembelajarannya tetap tersimpan.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -153,7 +155,7 @@ export const npcCommand = {
       const mode = interaction.options.getString("mode", true) as "PASSIVE" | "ACTIVE";
       const character = await ctx.findAiCharacter(guildId, name);
       if (!character) {
-        await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], ephemeral: true });
+        await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], flags: MessageFlags.Ephemeral });
         return;
       }
       await ctx.aiRepo.bindSession(guildId, sessionKey, character.id, mode);
@@ -167,12 +169,12 @@ export const npcCommand = {
                 : `${character.name} sekarang hanya merespons jika di-mention atau di-reply.`,
             ),
         ],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
 
     const views = await ctx.listActive.execute(guildId, sessionKey);
-    await interaction.reply({ embeds: [sessionNpcListEmbed(views)], ephemeral: true });
+    await interaction.reply({ embeds: [sessionNpcListEmbed(views)], flags: MessageFlags.Ephemeral });
   },
 };

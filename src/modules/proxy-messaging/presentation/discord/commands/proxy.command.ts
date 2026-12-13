@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { ActionRowBuilder, ModalBuilder, SlashCommandBuilder, TextInputBuilder, TextInputStyle, type ChatInputCommandInteraction } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
 import { EMBED_COLORS } from "../../../../character-persona/presentation/discord/presenters/persona.presenter.ts";
@@ -29,7 +30,8 @@ export const proxyCommand = {
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const mode = interaction.options.getString("mode", true) as AutoProxyMode;
     const characterName = interaction.options.getString("karakter");
-    const guildId = interaction.guildId!;
+    // ponytail: DM scope = user id
+    const guildId = interaction.guildId ?? interaction.user.id;
     const userId = interaction.user.id;
     const threadId = interaction.channel?.isThread() ? interaction.channelId : undefined;
     const channelId = interaction.channel?.isThread() ? interaction.channel.parentId! : interaction.channelId;
@@ -42,7 +44,7 @@ export const proxyCommand = {
         if (!character) {
           await interaction.reply({
             embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(`Karakter "${characterName}" tidak ditemukan.`)],
-            ephemeral: true,
+            flags: MessageFlags.Ephemeral,
           });
           return;
         }
@@ -50,7 +52,7 @@ export const proxyCommand = {
       } else if (mode === "STICKY") {
         await interaction.reply({
           embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Mode sticky butuh nama karakter.")],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       } else {
@@ -68,7 +70,7 @@ export const proxyCommand = {
           : "Auto-proxy STICKY terkunci.";
     await interaction.reply({
       embeds: [new EmbedBuilder().setColor(EMBED_COLORS.scene).setDescription(label)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

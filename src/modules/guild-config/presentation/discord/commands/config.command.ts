@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
 import { EMBED_COLORS } from "../../../../character-persona/presentation/discord/presenters/persona.presenter.ts";
@@ -65,14 +66,22 @@ export const configCommand = {
         .setName("modrole")
         .setDescription("Set role moderator bot")
         .addRoleOption((o) => o.setName("role").setDescription("Kosongkan untuk hapus").setRequired(false)),
-    ),
+    )
+    .setDMPermission(false),
 
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const guildId = interaction.guildId!;
+    if (!guildId) {
+      await interaction.reply({
+        embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Command ini hanya bisa dipakai di server.")],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
     if (!(await isModerator(interaction, ctx))) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Command ini khusus moderator.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -82,12 +91,12 @@ export const configCommand = {
       const role = interaction.options.getRole("role");
       const result = await ctx.guildConfig.setModeratorRole(guildId, role?.id ?? null);
       if (!result.ok) {
-        await interaction.reply({ embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(result.error)], ephemeral: true });
+        await interaction.reply({ embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(result.error)], flags: MessageFlags.Ephemeral });
         return;
       }
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.success).setDescription(role ? `Role moderator: <@&${role.id}>.` : "Role moderator dihapus.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -100,7 +109,7 @@ export const configCommand = {
       const list = await currentList(ctx, guildId, target);
       await interaction.reply({
         embeds: [listEmbed(title, list, "Kosong. " + (target === "whitelist" ? "Semua channel diproses." : "Tidak ada channel yang diabaikan."))],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -110,7 +119,7 @@ export const configCommand = {
       await saveList(ctx, guildId, target, []);
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.success).setDescription(`${title} dikosongkan.`)],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -118,7 +127,7 @@ export const configCommand = {
     if (!channel) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Sebutkan channel untuk aksi add/remove.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -128,7 +137,7 @@ export const configCommand = {
       if (list.includes(channel.id)) {
         await interaction.reply({
           embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(`<#${channel.id}> sudah ada di ${title}.`)],
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -145,7 +154,7 @@ export const configCommand = {
           .setDescription(`${action === "add" ? "Ditambahkan ke" : "Dihapus dari"} ${title}: <#${channel.id}>.`),
         listEmbed(title, updated, "Kosong."),
       ],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };

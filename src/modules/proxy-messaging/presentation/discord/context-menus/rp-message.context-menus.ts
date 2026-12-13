@@ -1,3 +1,4 @@
+import { MessageFlags } from "discord.js";
 import { ActionRowBuilder, EmbedBuilder, MessageContextMenuCommandInteraction, ModalBuilder, TextInputBuilder, TextInputStyle } from "discord.js";
 import { ApplicationCommandType, ContextMenuCommandBuilder } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
@@ -10,14 +11,14 @@ export const editRpMessageMenu = {
     if (!attribution) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Pesan ini bukan pesan proxy RP.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
     if (attribution.authorId && attribution.authorId !== interaction.user.id) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Kamu bukan pemilik pesan ini.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -46,7 +47,7 @@ export const deleteRpMessageMenu = {
     if (!attribution) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Pesan ini bukan pesan proxy RP.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -58,7 +59,7 @@ export const deleteRpMessageMenu = {
     if (!isOwner && !isModerator) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Kamu bukan pemilik pesan ini dan tidak punya izin moderator.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -66,7 +67,7 @@ export const deleteRpMessageMenu = {
     await ctx.attribution.delete(interaction.targetId);
     await interaction.reply({
       embeds: [new EmbedBuilder().setColor(EMBED_COLORS.success).setDescription("Pesan RP dihapus.")],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };
@@ -78,7 +79,7 @@ export const whoPostedMenu = {
     if (!attribution) {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Pesan ini bukan pesan proxy RP.")],
-        ephemeral: true,
+        flags: MessageFlags.Ephemeral,
       });
       return;
     }
@@ -87,7 +88,7 @@ export const whoPostedMenu = {
       : `Pesan ini dikirim oleh <@${attribution.authorId}> sebagai **${attribution.characterName}**.`;
     await interaction.reply({
       embeds: [new EmbedBuilder().setColor(EMBED_COLORS.scene).setDescription(description)],
-      ephemeral: true,
+      flags: MessageFlags.Ephemeral,
     });
   },
 };
