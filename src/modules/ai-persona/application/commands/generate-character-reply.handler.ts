@@ -121,6 +121,15 @@ export class GenerateCharacterReplyHandler {
       isAi: true,
       model: this.llm.model,
     });
+    if (input.content.length >= 40 && queryVector.length) {
+      await this.repo.addLore(target.id, [
+        {
+          chunkText: `[Memori percakapan] ${input.authorName} berkata: ${input.content}`,
+          sourceUrl: "episodic-memori",
+          embedding: queryVector,
+        },
+      ]);
+    }
     await this.events.publish("AiCharacterRepliedEvent", {
       guildId: input.guildId,
       channelId: input.channelId,

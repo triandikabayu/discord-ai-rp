@@ -267,6 +267,26 @@ describe("GenerateCharacterReplyHandler", () => {
     expect(turns[0]).toMatchObject({ speakerName: "Aya", isAi: false });
   });
 
+  it("stores substantial human messages as episodic long-term memory", async () => {
+    const { repo, summon, reply } = build();
+    await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
+    const loreBefore = repo.savedLore.length;
+
+    await reply.execute({ ...baseInput, content: "Kael, Namaku Dika, aku pemanah dari wilayah utara dan aku mencari pedang pusaka keluargaku yang hilang" });
+    const memoryChunks = repo.savedLore.slice(loreBefore).filter((c) => c.chunkText.includes("Memori percakapan"));
+    expect(memoryChunks).toHaveLength(1);
+    expect(memoryChunks[0]?.chunkText).toContain("Dika");
+  });
+
+  it("does not store short messages as episodic memory", async () => {
+    const { repo, summon, reply } = build();
+    await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
+    const loreBefore = repo.savedLore.length;
+
+    await reply.execute({ ...baseInput, content: "Kael, hai" });
+    expect(repo.savedLore.length).toBe(loreBefore);
+  });
+
   it("does not respond when character is not mentioned and mode is PASSIVE", async () => {
     const { summon, reply } = build();
     await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });

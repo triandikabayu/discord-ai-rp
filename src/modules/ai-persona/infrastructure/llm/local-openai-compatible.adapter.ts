@@ -1,5 +1,20 @@
 import type { ILlmCompletionPort, LlmMessage } from "../../application/ports/llm-completion.port.ts";
 
+const THINK_BLOCK = /<think[^>]*>[\s\S]*?<\/think[^>]*>/gi;
+const CHANNEL_MARKER = /<\|?channel\|?>/gi;
+const SPECIAL_TOKEN = /<\|[^>]*\|?>/g;
+
+export function stripReasoning(text: string): string {
+  let out = text.replace(THINK_BLOCK, "");
+  const markers = out.match(CHANNEL_MARKER);
+  if (markers) {
+    const last = markers[markers.length - 1]!;
+    out = out.slice(out.lastIndexOf(last) + last.length);
+  }
+  out = out.replace(SPECIAL_TOKEN, "").replace(/<\/?channel>/g, "").replace(/^\s*thought\s*/i, "");
+  return out.trim();
+}
+
 export class LocalOpenAiCompatibleAdapter implements ILlmCompletionPort {
   private readonly baseUrl: string;
 
@@ -45,9 +60,9 @@ export class LocalOpenAiCompatibleAdapter implements ILlmCompletionPort {
     }
     const body = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
     const choice = body.choices?.[0];
-    const content = choice?.message?.content ?? "";
+    const content = stripReasoning(choice?.message?.content ?? "");
     if (!content.trim()) {
-      throw new Error(`LLM returned empty content (finish_reason: ${choice?.finish_reason ?? "unknown"}). Cek context window / model di LM Studio.`);
+      throw new Error(`LLM returned empty content after reasoning-strip (finish_reason: ${choice?.finish_reason ?? "unknown"}). Model mungkin memakai semua token untuk reasoning.`);
     }
     return content;
   }
