@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "npm run services && npm run db:migrate && tsx watch src/bot/index.ts",
-    "services": "brew services start postgresql@16 && brew services start redis && sleep 2",
+    "services": "docker compose up -d --wait",
     "start": "tsx src/bot/index.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",

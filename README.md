@@ -58,8 +58,7 @@ flowchart LR
 | Komponen | Versi | Keterangan |
 | :--- | :--- | :--- |
 | Node.js | 22 LTS atau lebih baru | runtime |
-| PostgreSQL | 16 | wajib + ekstensi `pgvector` |
-| Redis | 7+ | cache webhook, auto-proxy, attribution, history |
+| Docker | dengan Compose V2 | menjalankan PostgreSQL + pgvector & Redis, semua OS |
 | LLM runtime | LM Studio atau Ollama | API OpenAI-compatible, 1 model chat + 1 model embedding |
 | Token bot Discord | | dari [Discord Developer Portal](https://discord.com/developers/applications) |
 
@@ -67,19 +66,48 @@ Rekomendasi model (total ~7.5 GB VRAM pada RTX 3060 12GB): `Gemma 12B Q4` untuk 
 
 ## Setup cepat
 
+Prasyarat diinstal sekali saja:
+
+```bash
+# Node.js 22+ (Linux/WSL via nvm)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash && nvm install 22
+
+# Docker (Linux: Debian/Ubuntu)
+curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker "$USER"   # logout-login setelah ini
+
+# Windows & macOS: unduh Docker Desktop dari https://www.docker.com/products/docker-desktop/
+```
+
+Lalu jalankan:
+
 ```bash
 git clone https://github.com/triandikabayu/discord-ai-rp.git
 cd discord-ai-rp
 npm install
-cp .env.example .env   # isi DISCORD_TOKEN dan LLM_BASE_URL
-npm run dev            # menyalakan PostgreSQL + Redis, migrasi, lalu bot
+cp .env.example .env   # Windows (PowerShell): Copy-Item .env.example .env
+npm run dev            # menyalakan PostgreSQL + Redis via Docker, migrasi, lalu bot
 ```
 
-`npm run dev` menjalankan semuanya berurutan dan idempotent, aman dipanggil berulang. Untuk produksi: `npm run start` (asumsi service database sudah jalan).
+Isi `.env` minimal: `DISCORD_TOKEN` dan `LLM_BASE_URL` (lihat tabel di bawah). `npm run dev` menjalankan semuanya berurutan dan idempotent, aman dipanggil berulang, dan berjalan sama di macOS/Linux/Windows. Ingin pakai PostgreSQL/Redis native sendiri? Timpa `DATABASE_URL` dan `REDIS_URL` di `.env` — migrasi tetap butuh ekstensi `pgvector`. Untuk produksi: `npm run start` (asumsi service database sudah jalan).
+
+Perintah terkait service Docker:
+
+| Perintah | Fungsi |
+| :--- | :--- |
+| `npm run dev` | nyalakan service + migrasi + jalankan bot (mode watch) |
+| `npm run services` | nyalakan PostgreSQL + Redis saja |
+| `docker compose down` | matikan service (data tetap tersimpan di volume) |
 
 Siapkan model di LM Studio: load model chat dan `text-embedding-nomic-embed-text-v1.5` bersamaan, pastikan server menyala (tab Developer). Untuk Ollama: `ollama pull gemma3:12b` dan `ollama pull nomic-embed-text`.
 
 Undang bot ke server dengan URL dari Developer Portal, OAuth2, scope **`bot`** dan **`applications.commands`**, lalu isi `DISCORD_GUILD_ID` di `.env` supaya perintah terdaftar instan saat development.
+
+### Masalah umum
+
+- **`docker compose` tidak dikenali** → Docker belum terpasang atau versi lama; pasang Docker Desktop (Windows/macOS) atau get.docker.com (Linux).
+- **Port 5432/6379 sudah dipakai** (misal Postgres/Redis terpasang native) → matikan service lokalnya, atau ganti mapping port di `docker-compose.yml` (misal `"5433:5432"`) lalu sesuaikan `DATABASE_URL` di `.env`.
+- **Migrasi gagal: extension "vector" is not available** → kamu memakai image Postgres biasa, bukan `pgvector/pgvector:pg16` dari `docker-compose.yml`.
+- **`Missing env var: DISCORD_TOKEN`** → file `.env` belum dibuat atau belum diisi.
 
 ## Konfigurasi (`.env`)
 
