@@ -6,3 +6,4 @@ dist/
 .opencode/
 .env.*
 !.env.example
+docs/
