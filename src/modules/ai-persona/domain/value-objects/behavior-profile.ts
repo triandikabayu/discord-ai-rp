@@ -1,10 +1,16 @@
 import { z } from "zod";
 import { err, ok, type Result } from "../../../../shared-kernel/result.ts";
 
+const voiceFields = {
+  vocabulary: z.string(), pronounStyle: z.string(), humorStyle: z.string(), sentenceRhythm: z.string(),
+  emotionalExpression: z.string(), socialBehavior: z.string(), conflictResponse: z.string(), forbiddenPatterns: z.string(),
+};
+
 export const behaviorProfileSchema = z.object({
   coreIdentity: z.string().min(1),
   worldviewAndRelationships: z.string().min(1),
   speechStyle: z.string().min(1),
+  voice: z.object(voiceFields).optional(),
   actionMannerisms: z.string().min(1),
   fewShotExamples: z
     .array(z.object({ context: z.string(), dialogue: z.string() }))
@@ -17,7 +23,13 @@ export type BehaviorProfileProps = z.infer<typeof behaviorProfileSchema>;
 
 export const behaviorProfileJsonSchema = {
   type: "object",
+  additionalProperties: false,
   properties: {
+    voice: {
+      type: "object", additionalProperties: false,
+      properties: Object.fromEntries(Object.keys(voiceFields).map(key => [key, { type: "string" }])),
+      required: Object.keys(voiceFields),
+    },
     coreIdentity: { type: "string" },
     worldviewAndRelationships: { type: "string" },
     speechStyle: { type: "string" },
@@ -26,6 +38,7 @@ export const behaviorProfileJsonSchema = {
       type: "array",
       items: {
         type: "object",
+        additionalProperties: false,
         properties: { context: { type: "string" }, dialogue: { type: "string" } },
         required: ["context", "dialogue"],
       },
@@ -38,6 +51,7 @@ export const behaviorProfileJsonSchema = {
     "coreIdentity",
     "worldviewAndRelationships",
     "speechStyle",
+    "voice",
     "actionMannerisms",
     "fewShotExamples",
     "inCharacterBoundaries",
@@ -90,6 +104,6 @@ export class BehaviorProfile {
   }
 
   toJSON(): BehaviorProfileProps {
-    return { ...this.props };
+    return structuredClone(this.props);
   }
 }

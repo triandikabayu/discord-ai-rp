@@ -1,23 +1,24 @@
+import { unwrap } from "./unwrap.ts";
 import { describe, expect, it } from "vitest";
 import { ProxyTag } from "../src/modules/character-persona/domain/value-objects/proxy-tag.ts";
 import { isOoc, ProxyTagMatcherService } from "../src/modules/proxy-messaging/domain/services/proxy-tag-matcher.service.ts";
 
 describe("ProxyTag", () => {
   it("matches prefix-only tag", () => {
-    const tag = ProxyTag.create({ prefix: "aya: ", suffix: null }).value!;
+    const tag = unwrap(ProxyTag.create({ prefix: "aya: ", suffix: null }));
     expect(tag.matches("aya: halo semuanya")).toBe(true);
     expect(tag.matches("aya:halo")).toBe(false);
     expect(tag.stripTags("aya: halo semuanya")).toBe("halo semuanya");
   });
 
   it("matches suffix-only tag", () => {
-    const tag = ProxyTag.create({ prefix: null, suffix: " )" }).value!;
+    const tag = unwrap(ProxyTag.create({ prefix: null, suffix: " )" }));
     expect(tag.matches("halo )")).toBe(true);
     expect(tag.matches("halo")).toBe(false);
   });
 
   it("matches wrapped tag and requires non-empty payload", () => {
-    const tag = ProxyTag.create({ prefix: "[", suffix: "]" }).value!;
+    const tag = unwrap(ProxyTag.create({ prefix: "[", suffix: "]" }));
     expect(tag.matches("[teks]")).toBe(true);
     expect(tag.matches("[]")).toBe(false);
   });
@@ -27,16 +28,16 @@ describe("ProxyTag", () => {
   });
 
   it("parses user input with 'text' placeholder", () => {
-    const tag = ProxyTag.fromUserInput("[text]").value!;
+    const tag = unwrap(ProxyTag.fromUserInput("[text]"));
     expect(tag.prefix).toBe("[");
     expect(tag.suffix).toBe("]");
-    const prefixOnly = ProxyTag.fromUserInput("aya: text").value!;
+    const prefixOnly = unwrap(ProxyTag.fromUserInput("aya: text"));
     expect(prefixOnly.prefix).toBe("aya: ");
     expect(prefixOnly.suffix).toBeNull();
   });
 
   it("is case-insensitive", () => {
-    const tag = ProxyTag.create({ prefix: "AYA:", suffix: null }).value!;
+    const tag = unwrap(ProxyTag.create({ prefix: "AYA:", suffix: null }));
     expect(tag.matches("aya: halo")).toBe(true);
   });
 });
@@ -45,7 +46,7 @@ describe("ProxyTagMatcherService", () => {
   const matcher = new ProxyTagMatcherService();
   const tag = (prefix: string | null, suffix: string | null, id: string) => ({
     characterId: id,
-    tag: ProxyTag.create({ prefix, suffix }).value,
+    tag: unwrap(ProxyTag.create({ prefix, suffix })),
   });
 
   it("picks the most specific (longest) tag on collision", () => {

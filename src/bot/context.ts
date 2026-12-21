@@ -1,3 +1,9 @@
+import { logError } from "./log-error.ts";
+import { DrizzleMemoryRepository } from "../modules/ai-persona/infrastructure/persistence/repositories/drizzle-memory.repository.ts";
+import { SessionTasks } from "../modules/ai-persona/application/commands/session-tasks.ts";
+import { ManageSceneHandler } from "../modules/ai-persona/application/commands/manage-scene.handler.ts";
+import { SetModeHandler } from "../modules/ai-persona/application/commands/set-mode.handler.ts";
+import { ManageMemoryHandler } from "../modules/ai-persona/application/commands/manage-memory.handler.ts";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 import { Redis } from "ioredis";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -51,7 +57,7 @@ export function buildContext(client: Client) {
     maxRetriesPerRequest: 2,
   });
   redis.on("error", (error) => {
-    console.error("[redis]", error.message);
+    logError("[redis]", error);
   });
   const events: EventBusType = new EventBus();
 
@@ -66,19 +72,21 @@ export function buildContext(client: Client) {
   const aiRepo: IAiCharacterRepository = new DrizzleAiCharacterRepository(db);
   const loreRepo = new DrizzleLoreEmbeddingRepository(db);
   const history = new RedisSessionHistoryRepository(redis);
-  const llm = new LocalOpenAiCompatibleAdapter(config.llmBaseUrl, config.llmModel, config.llmApiKey);
-  const embeddings = new LocalEmbeddingAdapter(config.llmBaseUrl, config.embedModel, config.embedDimensions, config.llmApiKey);
+  const llm = new LocalOpenAiCompatibleAdapter(config.llmBaseUrl, config.llmModel, config.llmApiKey, config.llmTimeout);
+  const embeddings = new LocalEmbeddingAdapter(config.llmBaseUrl, config.embedModel, config.embedDimensions, config.embedApiKey, config.embedTimeout);
+  const memory = new DrizzleMemoryRepository(db);
+  const tasks = new SessionTasks();
   const queue = new InMemoryInferenceQueue();
 
   const sendProxied = new SendProxiedMessageHandler(personas, autoproxy, webhooks, attribution, new DiscordMessageRemovalPort(client), events);
-  const summonAndLearn = new SummonAndLearnCharacterHandler(aiRepo, new LoreFetcherAdapter(), llm, embeddings, history, webhooks, events);
-  const generateReply = new GenerateCharacterReplyHandler(aiRepo, loreRepo, llm, embeddings, history, queue, webhooks, attribution, events);
+  const summonAndLearn = new SummonAndLearnCharacterHandler(aiRepo, new LoreFetcherAdapter(), llm, embeddings, history, webhooks, events, queue, attribution);
+  const generateReply = new GenerateCharacterReplyHandler(aiRepo, loreRepo, llm, embeddings, history, queue, webhooks, attribution, events, memory, config.ragMinScore);
   const dismiss = new DismissCharacterHandler(aiRepo);
   const listActive = new ListActiveSessionCharactersHandler(aiRepo);
   const inspectProfile = new InspectBehaviorProfileHandler(aiRepo);
   const train = new TrainCharacterHandler(aiRepo, embeddings);
 
-  new AiReplySubscriber(generateReply, client).register(events);
+  new AiReplySubscriber(generateReply, client, tasks).register(events);
 
   return {
     client,
@@ -95,7 +103,11 @@ export function buildContext(client: Client) {
     listActive,
     inspectProfile,
     train,
-    aiRepo,
+    tasks,
+    setMode: new SetModeHandler(aiRepo),
+    manageMemory: new ManageMemoryHandler(memory),
+    scene: new ManageSceneHandler(history, queue, llm),
+    diagnostics: () => ({ model: llm.model, embedding: embeddings.model, pending: queue.pending }),
     findAiCharacter: (guildId: string, name: string): Promise<AiCharacterPersona | null> => aiRepo.findByName(guildId, name),
     close: async (): Promise<void> => {
       redis.disconnect();

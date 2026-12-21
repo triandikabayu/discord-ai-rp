@@ -22,7 +22,8 @@ export class DrizzleLoreEmbeddingRepository implements ILoreEmbeddingRepository 
         score: sql<number>`1 - (${loreEmbeddings.embedding} <=> ${vectorLiteral}::vector)`,
       })
       .from(loreEmbeddings)
-      .where(and(eq(loreEmbeddings.guildId, guildId), eq(loreEmbeddings.aiCharacterId, aiCharacterId)))
+      .where(and(eq(loreEmbeddings.guildId, guildId), eq(loreEmbeddings.aiCharacterId, aiCharacterId),
+        sql`${loreEmbeddings.sourceUrl} IS DISTINCT FROM 'episodic-memori'`))
       .orderBy(sql`${loreEmbeddings.embedding} <=> ${vectorLiteral}::vector`)
       .limit(k);
     return rows;
@@ -32,7 +33,8 @@ export class DrizzleLoreEmbeddingRepository implements ILoreEmbeddingRepository 
     const rows = await this.db
       .select({ count: sql<number>`count(*)::int` })
       .from(loreEmbeddings)
-      .where(eq(loreEmbeddings.aiCharacterId, aiCharacterId));
+      .where(and(eq(loreEmbeddings.aiCharacterId, aiCharacterId),
+        sql`${loreEmbeddings.sourceUrl} IS DISTINCT FROM 'episodic-memori'`));
     return rows[0]?.count ?? 0;
   }
 }

@@ -54,6 +54,14 @@ Banyak channel dan Discord Thread dapat menjalankan sesi RP dengan karakter AI b
 ## 3. Token Budget & Optimasi GPU Lokal (RTX 3060 12GB)
 Untuk menjaga latensi tetap cepat (~35–40 tok/s) dan mencegah *VRAM spillover* pada **RTX 3060 12GB**:
 
+### Memori percakapan dan alur balasan
+
+- `ai_persona.lore_embeddings` menyimpan materi karakter bersama per server. Baris lama dengan sumber `episodic-memori` tidak memiliki identitas sesi dan dikecualikan dari pencarian serta penghitungan lore.
+- `ai_persona.memories` dan `ai_persona.relationships` dibatasi oleh server, sesi, NPC, dan ID karakter proxy atau akun pemain. Nama dan identitas dapat diperbarui. Ungkapan penting lain dicocokkan dengan aturan kata kunci. Saat embedding gagal, konteks pendek dan ingatan terbaru tetap tersedia.
+- `SessionTasks` mengurutkan pekerjaan per sesi dalam satu proses. Balasan antar-NPC berjalan dalam tugas asal, harus menyebut NPC lain, dan tunduk pada batas dua giliran AI. Antrean inferensi tunggal digunakan untuk ekstraksi profil, sambutan, percakapan dan ringkasan.
+- `/scene start` dan `/scene end` mengatur latar di Redis dan mereset riwayat pendek tanpa menghapus hubungan atau ingatan jangka panjang. `/npc forget` menghapus satu ingatan jangka panjang milik pemanggil.
+- `/npc train` menyediakan pilihan jenis latihan. Perubahan profil berlaku untuk NPC di seluruh server. Mode aktif dipilih bergiliran setelah penentuan target dari reply dan nama lengkap.
+
 ### Alokasi Context Window (Total 16,384 Token)
 `PersonaPromptAssemblerService` wajib membatasi ukuran komponen prompt sebelum dikirim ke LLM:
 - **System Instructions & `BehaviorProfile`:** ~1,200 token

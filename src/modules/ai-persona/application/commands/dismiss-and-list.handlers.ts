@@ -16,16 +16,8 @@ export class ListActiveSessionCharactersHandler {
 
   async execute(guildId: string, sessionKey: string): Promise<SessionCharacterView[]> {
     const characters = await this.repo.listActiveInSession(guildId, sessionKey);
-    const views: SessionCharacterView[] = [];
-    for (const character of characters) {
-      const binding = await this.repo.findBinding(guildId, sessionKey, character.id);
-      views.push({
-        aiCharacterId: character.id,
-        name: character.name,
-        mode: binding?.mode ?? "PASSIVE",
-        loreChunkCount: character.loreChunkCount,
-      });
-    }
-    return views;
+    return characters.map(c => ({
+      aiCharacterId: c.id, name: c.name, mode: c.mode ?? "PASSIVE", loreChunkCount: c.loreChunkCount,
+    }));
   }
 }

@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgSchema, text, timestamp, uuid, varchar, vector } from "drizzle-orm/pg-core";
+import { uniqueIndex, index, integer, jsonb, pgSchema, text, timestamp, uuid, varchar, vector } from "drizzle-orm/pg-core";
 
 export const aiPersonaSchema = pgSchema("ai_persona");
 
@@ -57,3 +57,26 @@ export type SessionBindingRow = typeof sessionBindings.$inferSelect;
 export type SessionBindingInsert = typeof sessionBindings.$inferInsert;
 export type LoreEmbeddingRow = typeof loreEmbeddings.$inferSelect;
 export type LoreEmbeddingInsert = typeof loreEmbeddings.$inferInsert;
+
+const memoryScope = () => ({
+  id: uuid("id").primaryKey().defaultRandom(),
+  guildId: varchar("guild_id", { length: 32 }).notNull(),
+  sessionKey: varchar("session_key", { length: 100 }).notNull(),
+  characterId: uuid("ai_character_id").notNull(),
+  playerId: varchar("player_id", { length: 64 }).notNull(),
+});
+
+export const relationships = aiPersonaSchema.table("relationships", {
+  ...memoryScope(),
+  state: jsonb("state").$type<import("../../../domain/services/character-memory.ts").Relationship>().notNull(),
+}, t => [uniqueIndex("relationship_scope").on(t.guildId, t.sessionKey, t.characterId, t.playerId)]);
+
+export const memories = aiPersonaSchema.table("memories", {
+  ...memoryScope(),
+  topic: text("topic").notNull(),
+  content: text("content").notNull(),
+  embedding: vector("embedding", { dimensions: 768 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("memory_topic").on(t.guildId, t.sessionKey, t.characterId, t.playerId, t.topic),
+]);

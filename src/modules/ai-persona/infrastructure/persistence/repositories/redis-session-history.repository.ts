@@ -10,6 +10,21 @@ const key = (sessionKey: string): string => `session:history:${sessionKey}`;
 export class RedisSessionHistoryRepository implements ISessionHistoryPort {
   constructor(private readonly redis: Redis) {}
 
+  async scene(session: string): Promise<string> {
+    return await this.redis.get("scene:" + session) ?? "";
+  }
+
+  async setScene(session: string, description: string): Promise<void> {
+    const tx = this.redis.multi().del(key(session));
+    if (description) tx.set("scene:" + session, description);
+    else tx.del("scene:" + session);
+    await tx.exec();
+  }
+
+  async replaceLast(session: string, turn: ChatTurn): Promise<void> {
+    await this.redis.lset(key(session), -1, JSON.stringify(turn));
+  }
+
   async push(sessionKey: string, turn: ChatTurn): Promise<void> {
     const k = key(sessionKey);
     await this.redis

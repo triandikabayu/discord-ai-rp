@@ -8,11 +8,12 @@
   },
   "scripts": {
     "dev": "npm run services && npm run db:migrate && tsx watch src/bot/index.ts",
-    "services": "docker compose up -d --wait",
+    "services": "docker compose --env-file .env up -d --wait",
     "start": "tsx src/bot/index.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "eval:dialogue": "tsx scripts/evaluate-dialogue.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate"
   },

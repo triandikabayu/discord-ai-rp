@@ -16,6 +16,7 @@ export type SendProxiedMessageInput = {
   threadId?: string | undefined;
   sessionKey: string;
   messageId: string;
+  referencedMessageId?: string | undefined;
   authorId: string;
   content: string;
 };
@@ -75,12 +76,12 @@ export class SendProxiedMessageHandler {
 
     if (!target) return ok("passthrough");
 
-    const webhookMessageId = await this.webhooks.send(input.channelId, {
+    const webhookMessageId = await this.webhooks.send(input.threadId ?? input.channelId, {
       username: target.displayName,
       avatarUrl: target.avatarUrl,
       content,
     });
-    await this.removal.delete(input.channelId, input.messageId);
+    await this.removal.delete(input.threadId ?? input.channelId, input.messageId);
     await this.attribution.set({
       webhookMessageId,
       guildId: input.guildId,
@@ -97,6 +98,7 @@ export class SendProxiedMessageHandler {
       threadId: input.threadId,
       sessionKey: input.sessionKey,
       messageId: webhookMessageId,
+      referencedMessageId: input.referencedMessageId,
       authorId: input.authorId,
       characterId: target.characterId,
       characterName: target.displayName,

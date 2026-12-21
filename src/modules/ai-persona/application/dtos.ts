@@ -28,6 +28,8 @@ export type GenerateReplyInput = {
   authorId: string;
   authorName: string;
   authorIsAi: boolean;
+  characterId?: string | undefined;
+  onStart?: () => void;
   content: string;
   referencedMessageId?: string | undefined;
 };

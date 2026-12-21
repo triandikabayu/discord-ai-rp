@@ -74,7 +74,7 @@ describe("SendProxiedMessageHandler", () => {
   it("proxies a tag-matched message: webhook, removal, attribution, event", async () => {
     const bus = new EventBus();
     const events: string[] = [];
-    bus.on("ProxiedMessageSentEvent", () => events.push("proxied"));
+    bus.on("ProxiedMessageSentEvent", () => { events.push("proxied"); });
     const handler = makeHandler(bus);
 
     const result = await handler.execute(input("aya: *melambai* halo"));
@@ -84,6 +84,16 @@ describe("SendProxiedMessageHandler", () => {
     expect(removal.delete).toHaveBeenCalledWith(CHANNEL, "msg-1");
     expect(attribution.set).toHaveBeenCalled();
     expect(events).toEqual(["proxied"]);
+  });
+
+  it("sends and deletes inside the thread and retains the reply reference", async () => {
+    const bus = new EventBus();
+    const listener = vi.fn();
+    bus.on("ProxiedMessageSentEvent", listener);
+    await makeHandler(bus).execute({ ...input("aya: Hai"), threadId: "thread", referencedMessageId: "ref" });
+    expect(webhooks.send).toHaveBeenCalledWith("thread", expect.anything());
+    expect(removal.delete).toHaveBeenCalledWith("thread", "msg-1");
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ referencedMessageId: "ref" }));
   });
 
   it("passes through OOC messages without proxying", async () => {

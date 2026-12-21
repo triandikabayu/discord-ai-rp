@@ -1,3 +1,4 @@
+import { logError } from "./log-error.ts";
 import { config } from "./config.ts";
 import { buildContext, createClient } from "./context.ts";
 import { commandRegistry, registerInteractions } from "./events/interaction-create.ts";
@@ -31,6 +32,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error("Bot gagal start:", error);
+  logError("Bot gagal start:", error);
   process.exit(1);
 });

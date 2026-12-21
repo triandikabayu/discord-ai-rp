@@ -1,15 +1,12 @@
+import { canManageScene } from "../../../../../bot/scene-permissions.ts";
 import { MessageFlags } from "discord.js";
 import {
-  ActionRowBuilder,
   EmbedBuilder,
-  ModalBuilder,
   SlashCommandBuilder,
-  TextInputBuilder,
-  TextInputStyle,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import type { AppContext } from "../../../../../bot/context.ts";
-import { behaviorSheetEmbed, sessionNpcListEmbed } from "../presenters/ai-persona.presenter.ts";
+import { behaviorSheetEmbed, sessionNpcListEmbed, profileActions, trainModal } from "../presenters/ai-persona.presenter.ts";
 import { EMBED_COLORS } from "../../../../character-persona/presentation/discord/presenters/persona.presenter.ts";
 
 const errorEmbed = (message: string) => new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription(message);
@@ -18,6 +15,16 @@ export const npcCommand = {
   data: new SlashCommandBuilder()
     .setName("npc")
     .setDescription("Kelola karakter AI (NPC)")
+    .addSubcommand(sc => sc.setName("list").setDescription("Lihat NPC di sesi ini"))
+    .addSubcommand(sc => sc.setName("debug").setDescription("Periksa model dan antrean inferensi"))
+    .addSubcommand(sc => sc.setName("regenerate").setDescription("Buat ulang jawaban terakhir NPC"))
+    .addSubcommand(sc => sc.setName("memory").setDescription("Lihat sepuluh ingatan terbaru NPC tentangmu di sesi ini")
+      .addStringOption(o => o.setName("nama").setDescription("NPC").setRequired(true))
+      .addStringOption(o => o.setName("karakter").setDescription("Nama karakter milikmu, kosong untuk diri sendiri")))
+    .addSubcommand(sc => sc.setName("forget").setDescription("Hapus satu ingatan NPC tentangmu di sesi ini")
+      .addStringOption(o => o.setName("nama").setDescription("NPC").setRequired(true))
+      .addStringOption(o => o.setName("id").setDescription("ID dari /npc memory").setRequired(true))
+      .addStringOption(o => o.setName("karakter").setDescription("Nama karakter milikmu, kosong untuk diri sendiri")))
     .addSubcommand((sc) =>
       sc
         .setName("summon")
@@ -29,8 +36,12 @@ export const npcCommand = {
     .addSubcommand((sc) =>
       sc
         .setName("train")
-        .setDescription("Tambah lore / contoh dialog ke karakter AI")
-        .addStringOption((o) => o.setName("nama").setDescription("Nama karakter AI").setRequired(true)),
+        .setDescription("Latih pengetahuan atau gaya bicara NPC")
+        .addStringOption((o) => o.setName("nama").setDescription("Nama karakter AI").setRequired(true))
+        .addStringOption(o => o.setName("jenis").setDescription("Jenis latihan").addChoices(
+          { name: "Tambah lore", value: "lore" }, { name: "Tambah contoh dialog", value: "dialogue" },
+          { name: "Ganti gaya bicara", value: "personality" }, { name: "Ganti batasan karakter", value: "correction" },
+        )),
     )
     .addSubcommand((sc) =>
       sc.setName("profile").setDescription("Lihat Behavior Sheet karakter AI")
@@ -52,22 +63,51 @@ export const npcCommand = {
             .setRequired(true)
             .addChoices(
               { name: "passive (respons jika di-mention / di-reply)", value: "PASSIVE" },
-              { name: "active (respons semua pesan di channel ini)", value: "ACTIVE" },
+              { name: "active (bergiliran menanggapi percakapan)", value: "ACTIVE" },
             ),
         ),
     ),
 
   async execute(interaction: ChatInputCommandInteraction, ctx: AppContext): Promise<void> {
     const sub = interaction.options.getSubcommand(true);
-    // ponytail: DM scope = user id
     const guildId = interaction.guildId ?? interaction.user.id;
     const threadId = interaction.channel?.isThread() ? interaction.channelId : undefined;
     const channelId = interaction.channel?.isThread() ? interaction.channel.parentId! : interaction.channelId;
     const sessionKey = threadId ? `${guildId}:${channelId}:${threadId}` : `${guildId}:${channelId}`;
 
+    if (["debug", "regenerate", "train"].includes(sub) && !await canManageScene(interaction, ctx)) {
+      await interaction.reply({ content: "Perintah ini khusus moderator.", flags: MessageFlags.Ephemeral });
+      return;
+    }
+    if (sub === "debug") {
+      const { model, embedding, pending } = ctx.diagnostics();
+      await interaction.reply({ content: `Model: ${model} · Embedding: ${embedding} · Tugas aktif dan menunggu: ${pending}`, flags: MessageFlags.Ephemeral });
+      return;
+    }
+    if (sub === "regenerate") {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const result = await ctx.tasks.run(sessionKey, () => ctx.generateReply.regenerate(guildId, sessionKey, interaction.channelId));
+      await interaction.editReply({ content: result.ok ? result.value : result.error });
+      return;
+    }
+    if (sub === "memory" || sub === "forget") {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const npc = await ctx.findAiCharacter(guildId, interaction.options.getString("nama", true));
+      const name = interaction.options.getString("karakter");
+      const persona = name ? await ctx.personas.findByName(guildId, interaction.user.id, name) : null;
+      if (!npc || (name && !persona)) {
+        await interaction.editReply("NPC atau karakter milikmu tidak ditemukan.");
+        return;
+      }
+      const scope = { guildId, sessionKey, characterId: npc.id, playerId: persona?.characterId ?? interaction.user.id };
+      const id = sub === "forget" ? interaction.options.getString("id", true) : undefined;
+      const content = await ctx.tasks.run(sessionKey, () => ctx.manageMemory.execute(scope, id));
+      await interaction.editReply({ content: content.slice(0, 2000), allowedMentions: { parse: [] } });
+      return;
+    }
     if (sub === "summon") {
-      await interaction.deferReply();
-      const result = await ctx.summonAndLearn.execute({
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const result = await ctx.tasks.run(sessionKey, () => ctx.summonAndLearn.execute({
         guildId,
         sessionKey,
         channelId,
@@ -75,7 +115,7 @@ export const npcCommand = {
         name: interaction.options.getString("nama", true),
         wikiUrl: interaction.options.getString("wiki_url") ?? undefined,
         avatarUrl: interaction.options.getString("avatar_url") ?? undefined,
-      });
+      }));
       if (!result.ok) {
         await interaction.editReply({ embeds: [errorEmbed(result.error)] });
         return;
@@ -89,10 +129,11 @@ export const npcCommand = {
           new EmbedBuilder()
             .setColor(EMBED_COLORS.success)
             .setDescription(
-              `${result.value.name} dipanggil ke sesi ini (sumber: ${result.value.learnedFrom === "wiki" ? "wiki" : "pengetahuan dasar LLM"}, ${result.value.loreChunkCount} lore chunks).`,
+              `${result.value.name} dipanggil ke sesi ini (sumber: ${result.value.learnedFrom === "wiki" ? "wiki" : "pengetahuan dasar LLM"}, ${result.value.loreChunkCount} potongan lore).`,
             ),
           embed,
         ],
+        components: [profileActions(result.value.aiCharacterId)],
       });
       return;
     }
@@ -104,18 +145,8 @@ export const npcCommand = {
         await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], flags: MessageFlags.Ephemeral });
         return;
       }
-      const modal = new ModalBuilder()
-        .setCustomId(`ai_persona:train_submit:${character.id}`)
-        .setTitle(`Train: ${character.name.slice(0, 40)}`)
-        .addComponents(
-          new ActionRowBuilder<TextInputBuilder>().addComponents(
-            new TextInputBuilder()
-              .setCustomId("ai_persona:lore")
-              .setLabel("Lore / contoh dialog tambahan")
-              .setStyle(TextInputStyle.Paragraph)
-              .setRequired(true),
-          ),
-        );
+      const kind = interaction.options.getString("jenis") ?? "lore";
+      const modal = trainModal(character.id, character.name, kind);
       await interaction.showModal(modal);
       return;
     }
@@ -127,7 +158,7 @@ export const npcCommand = {
         await interaction.editReply({ embeds: [errorEmbed("Karakter AI tidak ditemukan.")] });
         return;
       }
-      await interaction.editReply({ embeds: [behaviorSheetEmbed(profile)] });
+      await interaction.editReply({ embeds: [behaviorSheetEmbed(profile)], components: [profileActions(profile.aiCharacterId)] });
       return;
     }
 
@@ -158,14 +189,17 @@ export const npcCommand = {
         await interaction.reply({ embeds: [errorEmbed(`Karakter AI "${name}" tidak ditemukan.`)], flags: MessageFlags.Ephemeral });
         return;
       }
-      await ctx.aiRepo.bindSession(guildId, sessionKey, character.id, mode);
+      if (!await ctx.setMode.execute(guildId, sessionKey, character.id, mode)) {
+        await interaction.reply({ content: "Panggil NPC dengan /npc summon terlebih dahulu.", flags: MessageFlags.Ephemeral });
+        return;
+      }
       await interaction.reply({
         embeds: [
           new EmbedBuilder()
             .setColor(EMBED_COLORS.scene)
             .setDescription(
               mode === "ACTIVE"
-                ? `${character.name} sekarang merespons semua pesan di sesi ini.`
+                ? `${character.name} sekarang ikut menanggapi percakapan di sesi ini.`
                 : `${character.name} sekarang hanya merespons jika di-mention atau di-reply.`,
             ),
         ],

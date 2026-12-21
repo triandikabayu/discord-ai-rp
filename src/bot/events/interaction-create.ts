@@ -1,3 +1,5 @@
+import { handleNpcButton } from "../../modules/ai-persona/presentation/discord/npc-button.ts";
+import { logError } from "../log-error.ts";
 import { MessageFlags } from "discord.js";
 import { EmbedBuilder, type ApplicationCommandDataResolvable, type Client, type Interaction, type ModalSubmitInteraction } from "discord.js";
 import type { AppContext } from "../context.ts";
@@ -25,17 +27,22 @@ export function registerInteractions(client: Client, ctx: AppContext): void {
         await command.execute(interaction as never, ctx);
         return;
       }
+      if (interaction.isButton() && interaction.customId.startsWith("ai_persona:")) {
+        await handleNpcButton(interaction, ctx);
+        return;
+      }
       if (interaction.isModalSubmit()) {
         await routeModalSubmit(interaction as ModalSubmitInteraction, ctx);
         return;
       }
     } catch (error) {
-      console.error("[interactionCreate]", error);
+      logError("[interactionCreate]", error);
       const embed = new EmbedBuilder().setColor(EMBED_COLORS.error).setDescription("Terjadi kesalahan tak terduga.");
       if (interaction.isRepliable()) {
-        await interaction
-          .reply({ embeds: [embed], flags: MessageFlags.Ephemeral })
-          .catch(() => interaction.followUp?.({ embeds: [embed], flags: MessageFlags.Ephemeral }).catch(() => undefined));
+        const payload = { embeds: [embed], flags: MessageFlags.Ephemeral as const };
+        if (interaction.deferred && !interaction.replied) await interaction.editReply({ embeds: [embed] }).catch(() => undefined);
+        else if (interaction.replied) await interaction.followUp(payload).catch(() => undefined);
+        else await interaction.reply(payload).catch(() => undefined);
       }
     }
   });

@@ -10,6 +10,7 @@ export type AiCharacterPersonaProps = {
   profile: BehaviorProfile;
   loreChunkCount: number;
   version: number;
+  mode?: "ACTIVE" | "PASSIVE" | undefined;
 };
 
 export class AiCharacterPersona {
@@ -47,6 +48,10 @@ export class AiCharacterPersona {
 
   get loreChunkCount(): number {
     return this.props.loreChunkCount;
+  }
+
+  get mode() {
+    return this.props.mode;
   }
 
   get version(): number {

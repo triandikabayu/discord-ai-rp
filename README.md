@@ -32,17 +32,17 @@ Ketik dengan proxy tag, pesanmu tampil sebagai karaktermu. Panggil tokoh dari wi
 - Lore disimpan sebagai embedding di pgvector dan dicari kembali saat percakapan berjalan (RAG top-4)
 - Sesi terisolasi per channel dan thread: NPC yang sama bisa tampil di banyak ruang dengan memori berbeda
 - Anti-loop: maksimal 2 balasan AI berturut-turut sebelum manusia harus ikut bicara
-- Trigger fleksibel: mention nama, reply pesan NPC, atau mode `active` yang merespons semua pesan
-- Antrean inferensi FIFO, typing indicator selama menunggu
-- Panjang balasan adaptif: candaan singkat, momen berat boleh satu paragraf
+- Trigger fleksibel: mention nama, reply pesan NPC, atau mode `active` yang bergiliran dalam percakapan
+- Antrean inferensi FIFO, indikator mengetik setelah NPC dipilih
+- Balasan adaptif, ingatan per pemain dan karakter proxy, suasana hati serta kepercayaan per sesi
 
 ## Cara kerja
 
 ```mermaid
 flowchart LR
     A["messageCreate"] -->|"filter bot, DM, blacklist, OOC"| B{"Proxy tag / auto-proxy?"}
-    B -->|"ya"| C["Hapus pesan asli"]
-    C --> D["Kirim via webhook karakter"]
+    B -->|"ya"| C["Kirim via webhook karakter"]
+    C --> D["Hapus pesan asli"]
     D --> E["Attribution + event"]
     B -->|"tidak"| F["HumanMessageSentEvent"]
     E --> G{"NPC aktif di sesi?"}
@@ -85,10 +85,15 @@ git clone https://github.com/triandikabayu/discord-ai-rp.git
 cd discord-ai-rp
 npm install
 cp .env.example .env   # Windows (PowerShell): Copy-Item .env.example .env
-npm run dev            # menyalakan PostgreSQL + Redis via Docker, migrasi, lalu bot
+# Isi .env sebelum menjalankan bot
+npm run dev
 ```
 
-Isi `.env` minimal: `DISCORD_TOKEN` dan `LLM_BASE_URL` (lihat tabel di bawah). `npm run dev` menjalankan semuanya berurutan dan idempotent, aman dipanggil berulang, dan berjalan sama di macOS/Linux/Windows. Ingin pakai PostgreSQL/Redis native sendiri? Timpa `DATABASE_URL` dan `REDIS_URL` di `.env` — migrasi tetap butuh ekstensi `pgvector`. Untuk produksi: `npm run start` (asumsi service database sudah jalan).
+Isi `DISCORD_TOKEN`, `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, dan `REDIS_PASSWORD` di `.env`. Gunakan kata sandi yang berbeda. Sesuaikan `LLM_BASE_URL`, `LLM_MODEL`, dan `EMBED_MODEL` dengan server lokal. Masukkan kunci API hanya jika server memerlukannya. Jangan menyimpan kredensial di `.env.example`.
+
+`npm run services` membaca `.env` dan memasang kata sandi masing-masing layanan melalui Compose secrets. Variabel shell dengan nama yang sama memiliki prioritas lebih tinggi.
+
+Compose membuka port di loopback. PostgreSQL memakai `127.0.0.1:15432` dan Redis memakai `127.0.0.1:16379` secara default. Volume PostgreSQL yang sudah ada tetap memerlukan kredensial lama. Untuk layanan eksternal, isi `DATABASE_URL` dan `REDIS_URL` lalu jalankan `npm run db:migrate` dan `npm start` tanpa Compose. Kedua URL mengesampingkan pengaturan komponen dan tidak mengubah konfigurasi container.
 
 Perintah terkait service Docker:
 
@@ -115,8 +120,15 @@ Undang bot ke server dengan URL dari Developer Portal, OAuth2, scope **`bot`** d
 | :--- | :--- | :--- |
 | `DISCORD_TOKEN` | wajib | token bot |
 | `DISCORD_GUILD_ID` | kosong | registrasi command instan ke 1 server (dev); kosong = global |
-| `DATABASE_URL` | `postgres://postgres:postgres@localhost:5432/dc_ai_bot` | koneksi PostgreSQL |
-| `REDIS_URL` | `redis://localhost:6379` | koneksi Redis |
+| `POSTGRES_HOST`, `POSTGRES_PORT` | `127.0.0.1`, `15432` | Koneksi bot dan migrasi ke PostgreSQL |
+| `POSTGRES_USER`, `POSTGRES_DB` | Lihat contoh | Pengguna dan nama database |
+| `POSTGRES_PASSWORD` | Wajib untuk Compose | Kata sandi PostgreSQL |
+| `REDIS_HOST`, `REDIS_PORT` | `127.0.0.1`, `16379` | Koneksi bot ke Redis |
+| `REDIS_PASSWORD` | Wajib untuk Compose | Kata sandi Redis |
+| `DATABASE_URL`, `REDIS_URL` | Kosong | URL alternatif untuk layanan eksternal |
+| `LLM_TIMEOUT_MS`, `EMBED_TIMEOUT_MS` | 120000, 15000 | Batas waktu tiap permintaan |
+| `RAG_MIN_SCORE` | 0.45 | Ambang kemiripan lore, dari -1 hingga 1 |
+| `EMBED_API_KEY` | Mengikuti `LLM_API_KEY` | Kunci terpisah untuk embedding jika perlu |
 | `LLM_BASE_URL` | `http://localhost:11434/v1` | LM Studio: `http://localhost:1234/v1` |
 | `LLM_MODEL` | `gemma-4-12b-q4_k_m` | ID model chat |
 | `LLM_API_KEY` | kosong | tidak wajib untuk runtime lokal |
@@ -139,16 +151,23 @@ Undang bot ke server dengan URL dari Developer Portal, OAuth2, scope **`bot`** d
 | Perintah | Fungsi |
 | :--- | :--- |
 | `/npc summon <nama> [wiki_url] [avatar_url]` | panggil karakter, belajar dari wiki jika diberikan |
-| `/npc train <nama>` | tambah lore atau contoh dialog lewat form |
+| `/npc train <nama> [jenis]` | moderator dapat menambah lore, memasukkan `situasi \| dialog`, mengganti gaya bicara atau batasan karakter |
+| `/npc memory <nama> [karakter]` | lihat 10 ingatan terbaru tentang dirimu atau satu karakter milikmu di sesi ini |
+| `/npc forget <nama> <id> [karakter]` | hapus ingatan jangka panjang berdasarkan ID dari daftar, riwayat percakapan pendek tetap ada |
+| `/npc regenerate` | moderator dapat mengganti jawaban terakhir NPC yang langsung menanggapi pemain |
+| `/npc debug` | moderator dapat melihat model dan jumlah tugas inferensi |
 | `/npc profile <nama>` | lihat Behavior Sheet hasil pembelajaran |
 | `/npc dismiss [nama]` | keluarkan dari sesi ini, data pembelajaran tetap tersimpan |
 | `/npc list` | daftar NPC aktif di sesi |
-| `/npc mode <nama> <mode>` | `passive` (mention/reply saja) atau `active` (semua pesan) |
+| `/npc mode <nama> <mode>` | `passive` (mention/reply saja) atau `active` (bergiliran) |
 
 **Lainnya**
 
 | Perintah | Fungsi |
 | :--- | :--- |
+| `/scene start <latar>` | moderator memulai adegan baru dan membersihkan 20 pesan terakhir dari konteks AI |
+| `/scene recap` | ringkasan latar dan percakapan terbaru yang tersimpan saat NPC aktif |
+| `/scene end` | moderator mengosongkan latar dan konteks pendek. NPC serta ingatan jangka panjang tetap ada |
 | `/scene export [format]` | ekspor log RP jadi `.md` atau `.txt` |
 | `/config channel` | kelola whitelist/blacklist channel (moderator) |
 | `/config modrole` | set role moderator bot |
@@ -219,6 +238,7 @@ drizzle/                    migrasi SQL
 ```bash
 npm run dev          # semua layanan + migrasi + bot (watch mode)
 npm run test         # vitest: domain unit + use case integration
+npm run eval:dialogue # tiga contoh percakapan sintetis ke server LLM tanpa Discord
 npm run typecheck    # tsc --noEmit (strict)
 npm run db:generate  # regenerate migrasi setelah mengubah schema
 ```

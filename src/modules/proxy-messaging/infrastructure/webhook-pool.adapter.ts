@@ -64,17 +64,22 @@ export class WebhookPoolAdapter implements IWebhookDispatcherPort {
     const client = new WebhookClient({ id: webhook.id, token: webhook.token });
     try {
       return await action(client);
-    } catch {
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && (error.code === 10015 || error.code === 50027))) throw error;
       await this.invalidate(channelId);
       const fresh = await this.getWebhook(channelId);
       return action(new WebhookClient({ id: fresh.id, token: fresh.token }));
     }
   }
 
-  // ponytail: DM tidak bisa webhook → kirim sebagai pesan bot biasa (nama karakter hilang, konten tetap)
-  private async isDm(channelId: string): Promise<boolean> {
-    const channel = await this.client.channels.fetch(channelId).catch(() => null);
-    return Boolean(channel && !channel.isThread() && (channel.type === ChannelType.DM || channel.type === ChannelType.GroupDM));
+  private async destination(channelId: string) {
+    const channel = await this.client.channels.fetch(channelId);
+    if (!channel) throw new Error("Discord channel unavailable");
+    if (channel.isThread()) {
+      if (!channel.parentId) throw new Error("Missing thread parent");
+      return { dm: false, parent: channel.parentId, threadId: channel.id };
+    }
+    return { dm: channel.isDMBased(), parent: channelId, threadId: undefined };
   }
 
   private async dmSend(channelId: string, payload: WebhookSendPayload): Promise<string> {
@@ -88,9 +93,12 @@ export class WebhookPoolAdapter implements IWebhookDispatcherPort {
   }
 
   async send(channelId: string, payload: WebhookSendPayload): Promise<string> {
-    if (await this.isDm(channelId)) return this.dmSend(channelId, payload);
-    const message = await this.withWebhook(channelId, (client) =>
+    const { dm, parent, threadId } = await this.destination(channelId);
+    if (dm) return this.dmSend(channelId, payload);
+    const message = await this.withWebhook(parent, (client) =>
       client.send({
+        ...(threadId ? { threadId } : {}),
+        allowedMentions: { parse: [] },
         username: payload.username.slice(0, 80),
         content: payload.content,
         ...(payload.avatarUrl ? { avatarURL: payload.avatarUrl } : {}),
@@ -100,20 +108,22 @@ export class WebhookPoolAdapter implements IWebhookDispatcherPort {
   }
 
   async edit(channelId: string, webhookMessageId: string, content: string): Promise<void> {
-    if (await this.isDm(channelId)) {
+    const { dm, parent, threadId } = await this.destination(channelId);
+    if (dm) {
       const channel = await this.client.channels.fetch(channelId);
       await (channel as { messages: { edit: (id: string, o: { content: string }) => Promise<unknown> } }).messages.edit(webhookMessageId, { content });
       return;
     }
-    await this.withWebhook(channelId, (client) => client.editMessage(webhookMessageId, { content }));
+    await this.withWebhook(parent, (client) => client.editMessage(webhookMessageId, { content, allowedMentions: { parse: [] }, ...(threadId ? { threadId } : {}) }));
   }
 
   async delete(channelId: string, webhookMessageId: string): Promise<void> {
-    if (await this.isDm(channelId)) {
+    const { dm, parent, threadId } = await this.destination(channelId);
+    if (dm) {
       const channel = await this.client.channels.fetch(channelId);
       await (channel as { messages: { delete: (id: string) => Promise<unknown> } }).messages.delete(webhookMessageId).catch(() => undefined);
       return;
     }
-    await this.withWebhook(channelId, (client) => client.deleteMessage(webhookMessageId));
+    await this.withWebhook(parent, (client) => client.deleteMessage(webhookMessageId, threadId));
   }
 }

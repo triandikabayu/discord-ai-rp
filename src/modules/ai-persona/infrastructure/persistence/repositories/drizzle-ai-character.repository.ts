@@ -13,7 +13,7 @@ import {
 
 type Db = NodePgDatabase<Record<string, never>>;
 
-const toDomain = (row: AiCharacterRow, loreChunkCount: number): AiCharacterPersona | null => {
+const toDomain = (row: AiCharacterRow, loreChunkCount: number, mode?: string): AiCharacterPersona | null => {
   const profile = BehaviorProfile.create(row.behaviorProfile);
   if (!profile.ok) return null;
   const character = AiCharacterPersona.create({
@@ -24,6 +24,7 @@ const toDomain = (row: AiCharacterRow, loreChunkCount: number): AiCharacterPerso
     sourceUrl: row.sourceUrl,
     profile: profile.value,
     loreChunkCount,
+    mode: mode === "ACTIVE" ? "ACTIVE" : "PASSIVE",
     version: row.version,
   });
   return character.ok ? character.value : null;
@@ -32,7 +33,16 @@ const toDomain = (row: AiCharacterRow, loreChunkCount: number): AiCharacterPerso
 type LoreChunkInput = { chunkText: string; sourceUrl: string | null; embedding: number[] };
 
 export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
+  private readonly activeCache = new Map<string, { expires: number; characters: AiCharacterPersona[] }>();
+  private revision = 0;
+
   constructor(private readonly db: Db) {}
+
+  private invalidate(session?: string): void {
+    this.revision++;
+    if (session) this.activeCache.delete(session);
+    else this.activeCache.clear();
+  }
 
   async saveWithLore(character: AiCharacterPersona, loreChunks: LoreChunkInput[]): Promise<void> {
     await this.db.transaction(async (tx) => {
@@ -70,6 +80,7 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
         );
       }
     });
+    this.invalidate();
   }
 
   private async hydrate(rows: AiCharacterRow[]): Promise<AiCharacterPersona[]> {
@@ -78,7 +89,8 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
       const countRows = await this.db
         .select({ count: sql<number>`count(*)::int` })
         .from(loreEmbeddings)
-        .where(eq(loreEmbeddings.aiCharacterId, row.id));
+        .where(and(eq(loreEmbeddings.aiCharacterId, row.id),
+          sql`${loreEmbeddings.sourceUrl} IS DISTINCT FROM 'episodic-memori'`));
       const character = toDomain(row, countRows[0]?.count ?? 0);
       if (character) out.push(character);
     }
@@ -125,21 +137,37 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
         embedding: chunk.embedding,
       })),
     );
+    this.invalidate();
   }
 
   async listActiveInSession(guildId: string, sessionKey: string): Promise<AiCharacterPersona[]> {
+    if (!sessionKey.startsWith(guildId + ":")) return [];
+    const cached = this.activeCache.get(sessionKey);
+    if (cached && cached.expires > Date.now()) return [...cached.characters];
+    const revision = this.revision;
     const rows = await this.db
-      .select({ character: aiCharacters })
+      .select({
+        character: aiCharacters, mode: sessionBindings.mode,
+        count: sql<number>`(SELECT count(*)::int FROM ${loreEmbeddings}
+          WHERE ${loreEmbeddings.aiCharacterId} = ${aiCharacters.id}
+          AND ${loreEmbeddings.sourceUrl} IS DISTINCT FROM 'episodic-memori')`,
+      })
       .from(sessionBindings)
       .innerJoin(aiCharacters, eq(sessionBindings.aiCharacterId, aiCharacters.id))
       .where(
         and(
           eq(sessionBindings.guildId, guildId),
+          eq(aiCharacters.guildId, guildId),
           eq(sessionBindings.sessionKey, sessionKey),
           isNull(aiCharacters.deletedAt),
         ),
       );
-    return this.hydrate(rows.map((r) => r.character));
+    const characters = rows.map(r => toDomain(r.character, r.count, r.mode)).filter(c => c !== null);
+    if (revision === this.revision) {
+      if (this.activeCache.size >= 512) this.activeCache.delete(this.activeCache.keys().next().value!);
+      this.activeCache.set(sessionKey, { characters, expires: Date.now() + 5000 });
+    }
+    return [...characters];
   }
 
   async bindSession(
@@ -158,6 +186,7 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
         .update(sessionBindings)
         .set({ mode, updatedAt: new Date() })
         .where(eq(sessionBindings.id, existing[0].id));
+      this.invalidate(sessionKey);
       return;
     }
     await this.db.insert(sessionBindings).values({
@@ -167,6 +196,7 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
       aiCharacterId,
       mode,
     });
+    this.invalidate(sessionKey);
   }
 
   async unbindSession(guildId: string, sessionKey: string, aiCharacterId?: string): Promise<void> {
@@ -180,11 +210,13 @@ export class DrizzleAiCharacterRepository implements IAiCharacterRepository {
             eq(sessionBindings.aiCharacterId, aiCharacterId),
           ),
         );
+      this.invalidate(sessionKey);
       return;
     }
     await this.db
       .delete(sessionBindings)
       .where(and(eq(sessionBindings.guildId, guildId), eq(sessionBindings.sessionKey, sessionKey)));
+    this.invalidate(sessionKey);
   }
 
   async findBinding(

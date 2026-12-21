@@ -5,6 +5,7 @@ export type ProxiedMessageSentEvent = {
   sessionKey: string;
   messageId: string;
   authorId: string;
+  referencedMessageId?: string | undefined;
   characterId: string;
   characterName: string;
   content: string;

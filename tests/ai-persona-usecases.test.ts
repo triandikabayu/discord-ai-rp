@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { TrainCharacterHandler } from "../src/modules/ai-persona/application/commands/train-character.handler.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../src/shared-kernel/event-bus.ts";
 import { ok } from "../src/shared-kernel/result.ts";
 import type { IAttributionPort, IWebhookDispatcherPort } from "../src/shared-kernel/ports.ts";
@@ -37,7 +38,7 @@ class MemoryAiRepo implements IAiCharacterRepository {
   bindings = new Map<string, { mode: "PASSIVE" | "ACTIVE" }>();
   savedLore: { chunkText: string; sourceUrl: string | null; embedding: number[] }[] = [];
 
-  async saveWithLore(character: AiCharacterPersona, loreChunks: { chunkText: string }[]): Promise<void> {
+  async saveWithLore(character: AiCharacterPersona, loreChunks: MemoryAiRepo["savedLore"]): Promise<void> {
     this.characters.set(character.id, character);
     this.savedLore.push(...loreChunks);
   }
@@ -47,7 +48,7 @@ class MemoryAiRepo implements IAiCharacterRepository {
   async findByName(guildId: string, name: string): Promise<AiCharacterPersona | null> {
     return [...this.characters.values()].find((c) => c.guildId === guildId && c.name.toLowerCase() === name.toLowerCase()) ?? null;
   }
-  async addLore(aiCharacterId: string, loreChunks: { chunkText: string }[]): Promise<void> {
+  async addLore(aiCharacterId: string, loreChunks: MemoryAiRepo["savedLore"]): Promise<void> {
     this.savedLore.push(...loreChunks);
   }
   async listActiveInSession(guildId: string, sessionKey: string): Promise<AiCharacterPersona[]> {
@@ -68,6 +69,11 @@ class MemoryAiRepo implements IAiCharacterRepository {
 }
 
 class MemoryHistory implements ISessionHistoryPort {
+  async scene() { return ""; }
+  async setScene() {}
+  async replaceLast(key: string, turn: ChatTurn) {
+    this.store.set(key, [...(await this.list(key)).slice(0, -1), turn]);
+  }
   store = new Map<string, ChatTurn[]>();
   async push(sessionKey: string, turn: ChatTurn): Promise<void> {
     const turns = this.store.get(sessionKey) ?? [];
@@ -92,7 +98,7 @@ const llm: ILlmCompletionPort = {
   complete: vi.fn(async (messages) => {
     const last = messages.at(-1)?.content ?? "";
     if (last.includes("Source material")) return JSON.stringify(profileProps);
-    return "*muncul sambil tersenyum* Halo, nak!";
+    return last.includes("Masuki adegan") ? "Selamat datang!" : "*muncul sambil tersenyum* Halo, nak!";
   }),
 };
 
@@ -126,18 +132,21 @@ const build = () => {
   const bus = new EventBus();
   const repo = new MemoryAiRepo();
   const history = new MemoryHistory();
-  const summon = new SummonAndLearnCharacterHandler(repo, fetcher, llm, embeddings, history, webhooks, bus);
-  const reply = new GenerateCharacterReplyHandler(repo, loreRepo, llm, embeddings, history, queue, webhooks, attribution, bus);
-  return { bus, repo, history, summon, reply };
+  const memory = {
+    recall: vi.fn(async () => ({ memories: [], relationship: null })),
+    remember: vi.fn(async () => undefined),
+    forget: vi.fn(async () => true),
+  };
+  const summon = new SummonAndLearnCharacterHandler(repo, fetcher, llm, embeddings, history, webhooks, bus, queue, attribution);
+  const reply = new GenerateCharacterReplyHandler(repo, loreRepo, llm, embeddings, history, queue, webhooks, attribution, bus, memory);
+  return { bus, repo, history, summon, reply, memory };
 };
+
+beforeEach(() => { vi.clearAllMocks(); });
 
 describe("SummonAndLearnCharacterHandler", () => {
   it("fetches lore, distills profile, stores chunks, binds session, greets", async () => {
     const { repo, history, summon } = build();
-    const events: string[] = [];
-    const { bus } = { bus: undefined as unknown as EventBus };
-    void bus;
-
     const result = await summon.execute({
       guildId: GUILD,
       sessionKey: SESSION,
@@ -164,6 +173,26 @@ describe("SummonAndLearnCharacterHandler", () => {
     expect(second.ok).toBe(true);
     expect(repo.savedLore.length).toBe(loreCount);
     expect((await repo.listActiveInSession(GUILD, SESSION)).length).toBe(1);
+  });
+});
+
+describe("TrainCharacterHandler", () => {
+  it("adds dialogue directly to the profile and updates speaking style without polluting lore", async () => {
+    const { summon, repo } = build();
+    const created = await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
+    if (!created.ok) throw Error(created.error);
+    const id = created.value.aiCharacterId;
+    const before = repo.savedLore.length;
+    const train = new TrainCharacterHandler(repo, embeddings);
+    expect((await train.execute(GUILD, id, "bad format", "dialogue")).ok).toBe(false);
+    await train.execute(GUILD, id, "Hujan | Tutup layar!", "dialogue");
+    await train.execute(GUILD, id, "Singkat", "personality");
+    await train.execute(GUILD, id, "Tidak membocorkan rahasia", "correction");
+    const character = await repo.findById(GUILD, id);
+    expect(character?.profile.fewShotExamples[0]).toEqual({ context: "Hujan", dialogue: "Tutup layar!" });
+    expect(character?.profile.speechStyle).toBe("Singkat");
+    expect(character?.profile.inCharacterBoundaries).toBe("Tidak membocorkan rahasia");
+    expect(repo.savedLore.length).toBe(before);
   });
 });
 
@@ -205,24 +234,10 @@ describe("GenerateCharacterReplyHandler", () => {
     await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
     history.store.set(SESSION, []);
 
-    await reply.execute({ ...baseInput, content: "halo Kael" });
-    const attributionForReply: IAttributionPort = {
-      set: vi.fn(async () => undefined),
-      get: vi.fn(async (id: string) => ({
-        webhookMessageId: id,
-        guildId: GUILD,
-        channelId: CHANNEL,
-        sessionKey: SESSION,
-        authorId: null,
-        characterId: "kael-id",
-        characterName: "Kael",
-        isAi: true,
-        model: "gemma-test",
-      })),
-      delete: vi.fn(async () => undefined),
-    };
-    void attributionForReply;
-
+    const record = vi.mocked(attribution.set).mock.calls[0]![0];
+    vi.mocked(attribution.get).mockResolvedValueOnce(record);
+    const result = await reply.execute({ ...baseInput, content: "Halo", referencedMessageId: record.webhookMessageId });
+    expect(result.ok && result.value.responded).toBe(true);
     expect((await history.list(SESSION)).at(-1)?.speakerName).toBe("Kael");
   });
 
@@ -267,24 +282,60 @@ describe("GenerateCharacterReplyHandler", () => {
     expect(turns[0]).toMatchObject({ speakerName: "Aya", isAi: false });
   });
 
-  it("stores substantial human messages as episodic long-term memory", async () => {
-    const { repo, summon, reply } = build();
+  it("isolates short facts by proxy identity and keeps them out of shared lore", async () => {
+    const { repo, summon, reply, memory } = build();
     await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
-    const loreBefore = repo.savedLore.length;
-
-    await reply.execute({ ...baseInput, content: "Kael, Namaku Dika, aku pemanah dari wilayah utara dan aku mencari pedang pusaka keluargaku yang hilang" });
-    const memoryChunks = repo.savedLore.slice(loreBefore).filter((c) => c.chunkText.includes("Memori percakapan"));
-    expect(memoryChunks).toHaveLength(1);
-    expect(memoryChunks[0]?.chunkText).toContain("Dika");
+    const count = repo.savedLore.length;
+    await reply.execute({ ...baseInput, content: "Kael, namaku Dika.", characterId: "proxy-1" });
+    expect(memory.remember).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: SESSION, playerId: "proxy-1" }),
+      expect.anything(), expect.objectContaining({ topic: "name", content: "Kael, namaku Dika." }));
+    expect(repo.savedLore).toHaveLength(count);
   });
 
-  it("does not store short messages as episodic memory", async () => {
-    const { repo, summon, reply } = build();
+  it("does not save lengthy filler as a memory", async () => {
+    const { summon, reply, memory } = build();
     await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
-    const loreBefore = repo.savedLore.length;
+    await reply.execute({ ...baseInput, content: "Kael, " + "haha".repeat(30) });
+    expect(memory.remember).toHaveBeenCalledWith(expect.anything(), expect.anything(), null);
+  });
 
-    await reply.execute({ ...baseInput, content: "Kael, hai" });
-    expect(repo.savedLore.length).toBe(loreBefore);
+  it("drops weak lore, routes to the thread and regenerates without another turn", async () => {
+    const { summon, reply, history, memory } = build();
+    const threadId = "123456789123456789";
+    const sessionKey = SESSION + ":" + threadId;
+    await summon.execute({ guildId: GUILD, sessionKey, channelId: CHANNEL, threadId, name: "Kael" });
+    vi.mocked(loreRepo.searchTopK).mockResolvedValueOnce([{ chunkText: "irrelevant", score: 0.1, sourceUrl: null }]);
+    await reply.execute({ ...baseInput, threadId, sessionKey, content: "Kael, di mana?" });
+    expect(vi.mocked(llm.complete).mock.calls.at(-1)?.[0][0]?.content).not.toContain("irrelevant");
+    expect(webhooks.send).toHaveBeenLastCalledWith(threadId, expect.anything());
+    vi.mocked(llm.complete).mockResolvedValueOnce('{"reply":"Di sini!"}');
+    await reply.regenerate(GUILD, sessionKey, threadId);
+    expect(webhooks.edit).toHaveBeenCalledWith(threadId, "wh-1", "Di sini!");
+    expect(await history.list(sessionKey)).toHaveLength(3);
+    expect(memory.remember).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues with scene and history when embeddings fail", async () => {
+    const { summon, reply } = build();
+    await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
+    vi.mocked(embeddings.embed).mockRejectedValueOnce(new Error("offline"));
+    const result = await reply.execute({ ...baseInput, content: "Kael, hai" });
+    expect(result.ok && result.value.responded).toBe(true);
+    expect(loreRepo.searchTopK).not.toHaveBeenCalled();
+  });
+
+  it("routes AI turns only once and excludes the sending NPC", async () => {
+    const { summon, reply, history, memory } = build();
+    const first = await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Kael" });
+    await summon.execute({ guildId: GUILD, sessionKey: SESSION, channelId: CHANNEL, name: "Rin" });
+    if (!first.ok) throw Error(first.error);
+    const sender = first.value.aiCharacterId;
+    const content = "Kael memanggil Rin";
+    history.store.set(SESSION, [{ speakerId: sender, speakerName: "Kael", messageId: "m1", content, isAi: true, timestamp: 1 }]);
+    const result = await reply.execute({ ...baseInput, authorName: "Kael", authorIsAi: true, characterId: sender, content });
+    expect(result.ok && result.value.reply?.characterName).toBe("Rin");
+    expect(vi.mocked(llm.complete).mock.calls.at(-1)?.[0].slice(1)).toEqual([{ role: "user", content: "Kael: " + content }]);
+    expect(memory.remember).not.toHaveBeenCalled();
   });
 
   it("does not respond when character is not mentioned and mode is PASSIVE", async () => {

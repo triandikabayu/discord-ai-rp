@@ -18,7 +18,7 @@ export function stripReasoning(text: string): string {
 export class LocalOpenAiCompatibleAdapter implements ILlmCompletionPort {
   private readonly baseUrl: string;
 
-  constructor(baseUrl: string, readonly model: string, private readonly apiKey?: string) {
+  constructor(baseUrl: string, readonly model: string, private readonly apiKey?: string, private readonly timeout = 120000) {
     this.baseUrl = baseUrl.replace(/\/+$/, "").endsWith("/v1") ? baseUrl.replace(/\/+$/, "") : `${baseUrl.replace(/\/+$/, "")}/v1`;
   }
 
@@ -29,34 +29,35 @@ export class LocalOpenAiCompatibleAdapter implements ILlmCompletionPort {
     };
   }
 
-  private request(messages: LlmMessage[], maxTokens: number, responseFormat?: object): Promise<Response> {
+  private request(messages: LlmMessage[], maxTokens: number, temperature: number, responseFormat?: object): Promise<Response> {
     return fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
+      signal: AbortSignal.timeout(this.timeout),
       headers: this.headers(),
       body: JSON.stringify({
         model: this.model,
         messages,
         max_tokens: maxTokens,
-        temperature: 0.8,
+        temperature,
         ...(responseFormat ? { response_format: responseFormat } : {}),
       }),
     });
   }
 
-  async complete(messages: LlmMessage[], maxTokens: number, jsonSchema?: object): Promise<string> {
-    let res = await this.request(messages, maxTokens, jsonSchema ? { type: "json_schema", json_schema: { name: "response", strict: true, schema: jsonSchema } } : undefined);
+  async complete(messages: LlmMessage[], maxTokens: number, jsonSchema?: object, temperature = 0.8): Promise<string> {
+    let res = await this.request(messages, maxTokens, temperature, jsonSchema ? { type: "json_schema", json_schema: { name: "response", strict: true, schema: jsonSchema } } : undefined);
 
     if (!res.ok && jsonSchema) {
       const errorText = await res.text();
       if (/response_format|json_schema/i.test(errorText)) {
-        res = await this.request(messages, maxTokens);
+        res = await this.request(messages, maxTokens, temperature);
       } else {
-        throw new Error(`LLM request failed: ${res.status} ${errorText}`);
+        throw new Error(`LLM request failed: ${res.status}`);
       }
     }
 
     if (!res.ok) {
-      throw new Error(`LLM request failed: ${res.status} ${await res.text()}`);
+      throw new Error(`LLM request failed: ${res.status}`);
     }
     const body = (await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] };
     const choice = body.choices?.[0];

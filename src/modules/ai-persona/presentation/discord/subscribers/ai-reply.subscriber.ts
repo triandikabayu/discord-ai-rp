@@ -1,76 +1,42 @@
-import { ChannelType, Client } from "discord.js";
+import type { Client } from "discord.js";
 import type { EventBus } from "../../../../../shared-kernel/event-bus.ts";
 import type { GenerateCharacterReplyHandler } from "../../../application/commands/generate-character-reply.handler.ts";
+import type { SessionTasks } from "../../../application/commands/session-tasks.ts";
+import type { GenerateReplyInput } from "../../../application/dtos.ts";
 
 export class AiReplySubscriber {
   constructor(
     private readonly handler: GenerateCharacterReplyHandler,
     private readonly client: Client,
+    private readonly tasks: SessionTasks,
   ) {}
 
   register(bus: EventBus): void {
-    void bus.on("ProxiedMessageSentEvent", (event) =>
-      this.respond(event, event.characterName, false, undefined),
-    );
-    void bus.on("HumanMessageSentEvent", (event) =>
-      this.respond(event, event.authorName, false, event.referencedMessageId),
-    );
-    void bus.on("AiCharacterRepliedEvent", (event) =>
-      this.respond(
-        { ...event, authorId: "" },
-        event.characterName,
-        true,
-        undefined,
-      ),
-    );
+    bus.on("ProxiedMessageSentEvent", event => this.tasks.run(event.sessionKey, () =>
+      this.respond({ ...event, authorName: event.characterName, authorIsAi: false })));
+    bus.on("HumanMessageSentEvent", event => this.tasks.run(event.sessionKey, () =>
+      this.respond({ ...event, authorIsAi: false })));
+    // Nested replies already execute within the originating session task.
+    bus.on("AiCharacterRepliedEvent", event => this.respond({
+      ...event, authorId: event.aiCharacterId, characterId: event.aiCharacterId,
+      authorName: event.characterName, authorIsAi: true,
+    }));
   }
 
-  private async respond(
-    event: { guildId: string; channelId: string; threadId?: string | undefined; sessionKey: string; messageId: string; authorId: string; content: string },
-    authorName: string,
-    authorIsAi: boolean,
-    referencedMessageId: string | undefined,
-  ): Promise<void> {
-    const channel = await this.client.channels.fetch(event.channelId).catch(() => null);
-    const canType = channel && (channel.type === ChannelType.GuildText || channel.isThread());
-
-    let typing = true;
-    if (canType) {
-      void channel.sendTyping();
-      const typingLoop = setInterval(() => {
-        if (typing) void channel.sendTyping();
-      }, 7000);
-      try {
-        await this.handler.execute({
-          guildId: event.guildId,
-          channelId: event.channelId,
-          threadId: event.threadId,
-          sessionKey: event.sessionKey,
-          messageId: event.messageId,
-          authorId: event.authorId,
-          authorName,
-          authorIsAi,
-          content: event.content,
-          referencedMessageId,
-        });
-      } finally {
-        typing = false;
-        clearInterval(typingLoop);
-      }
-      return;
+  private async respond(input: GenerateReplyInput): Promise<void> {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const type = async () => {
+      const channel = await this.client.channels.fetch(input.threadId ?? input.channelId);
+      if (channel && "sendTyping" in channel) await channel.sendTyping();
+    };
+    const tick = () => { void type().catch(() => undefined); };
+    try {
+      await this.handler.execute({ ...input, onStart: () => {
+        tick();
+        timer = setInterval(tick, 7000);
+      } });
+    } finally {
+      clearInterval(timer);
     }
-
-    await this.handler.execute({
-      guildId: event.guildId,
-      channelId: event.channelId,
-      threadId: event.threadId,
-      sessionKey: event.sessionKey,
-      messageId: event.messageId,
-      authorId: event.authorId,
-      authorName,
-      authorIsAi,
-      content: event.content,
-      referencedMessageId,
-    });
   }
 }
